@@ -1,8 +1,8 @@
-import { SortingProvider } from "../SortingGenerator";
-import { get, swapAdvanced } from "../instructions";
+import { getAdvanced, swapAdvanced } from "../instructions";
+import type { SortingProvider } from "../SortingGenerator";
 
-/** Number of buckets, one extra array per bucket. 10 is decimal digits but needs 11 arrays on screen. */
-export const RADIX = 4;
+/** Number of subdivisions */
+export const RADIX = 10;
 
 /**
  * Least significant digit radix sort for non-negative integers. Never compares
@@ -14,11 +14,13 @@ export const radixSort: SortingProvider = function* (from, to) {
     const digits: number[] = [];
     let max = 0;
     let place = 1;
+    let src = 0;
+    let dst = 1;
     do {
         // Counting pass: read every value once and count each digit
         const counts = new Array<number>(RADIX).fill(0);
         for (let i = from; i < to; i++) {
-            const value = yield get(i);
+            const value = yield getAdvanced(src, i);
             if (place === 1) {
                 max = Math.max(max, value);
             }
@@ -33,19 +35,19 @@ export const radixSort: SortingProvider = function* (from, to) {
             starts[digit] = next;
             next += counts[digit];
         }
-        // Drop every value into the array of its digit, at the slot it will end up in
+        // Fill to the second array in sorted-by-this-digit order, using the starts array to know where to put each value
         const fill = [...starts];
         for (let i = from; i < to; i++) {
             const digit = digits[i];
-            yield swapAdvanced(0, i, 1 + digit, fill[digit]);
+            yield swapAdvanced(src, i, dst, fill[digit]);
             fill[digit]++;
         }
-        // Lift each bucket straight back up, it is already in the right place
-        for (let digit = 0; digit < RADIX; digit++) {
-            if (counts[digit] > 0) {
-                yield swapAdvanced(1 + digit, starts[digit], 0, starts[digit], counts[digit]);
-            }
-        }
         place *= RADIX;
+        [src, dst] = [dst, src];
     } while (place <= max);
+
+    if (src !== 0 && to - from > 0) {
+        // We had an odd number of passes, so the sorted result is in the second array. Copy it back to the first array.
+        yield swapAdvanced(src, from, dst, from, to - from);
+    }
 };
