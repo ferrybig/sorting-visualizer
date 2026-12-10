@@ -129,6 +129,9 @@ a:hover {
 }
 
 .crumb {
+	/* The huge title's glyphs overflow its 0.8 line-height upwards and would
+	   cover this link; a positioned element sits above them for clicks. */
+	position: relative;
 	display: inline-block;
 	margin-bottom: 0.6rem;
 	font-size: 12px;
