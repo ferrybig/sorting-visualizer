@@ -1,4 +1,4 @@
-import { EMPTY, OP_COMPARE, type Player, type Recording } from "../sorting-system/recorder";
+import { EMPTY, OP_SWAP, type Player, type Recording } from "../sorting-system/recorder";
 
 const LABEL_SPACE = 22;
 
@@ -24,7 +24,7 @@ export class Stage {
 		new ResizeObserver(() => this.layout()).observe(root);
 	}
 
-	load(rec: Recording, player: Player) {
+	load(rec: Recording, player: Player, laneLabel: (lane: number) => string) {
 		this.rec = rec;
 		this.root.replaceChildren();
 		this.root.classList.remove("is-done");
@@ -34,7 +34,7 @@ export class Stage {
 			lane.className = "lane";
 			const label = document.createElement("span");
 			label.className = "lane__label";
-			label.textContent = i === 0 ? "array 0" : `array ${i}`;
+			label.textContent = laneLabel(i);
 			lane.append(label);
 			this.root.append(lane);
 			return lane;
@@ -125,7 +125,7 @@ export class Stage {
 export function marksFor(rec: Recording, player: Player, from: number, to: number): Map<number, Mark> {
 	const marks = new Map<number, Mark>();
 	for (let op = Math.max(0, from); op < to; op++) {
-		const isCompare = rec.kind[op] === OP_COMPARE;
+		const isCompare = rec.kind[op] !== OP_SWAP; // compares and reads only look
 		const size = rec.size[op];
 		const a = player.lanes[rec.laneA[op]];
 		const b = player.lanes[rec.laneB[op]];

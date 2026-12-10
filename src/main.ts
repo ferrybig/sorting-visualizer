@@ -1,9 +1,10 @@
 import "@fontsource-variable/sofia-sans-extra-condensed";
 import "./style.css";
-import { algorithms, findAlgorithm, sourceOf, type AlgorithmEntry } from "./catalog";
+import { algorithms, findAlgorithm, STABLE_URL, type AlgorithmEntry } from "./catalog";
 import { makeInput, newSeed, shapes, sizes, type Shape } from "./inputs";
 import { MAX_OPS, Player, record, type Recording } from "./sorting-system/recorder";
 import { Sound } from "./view/sound";
+import { SourceView } from "./view/source";
 import { marksFor, Stage, type Mark } from "./view/stage";
 import { Strip } from "./view/strip";
 
@@ -14,8 +15,13 @@ const TRAIL = 24;
 /** Cap per frame, so the highest speed never freezes the page. */
 const MAX_OPS_PER_FRAME = 4000;
 
+const INDEX_TEXT =
+	"Pick one to watch it sort. They all get the same input; each strip is a whole run from start to end, " +
+	"pale where the algorithm compares or reads, cyan where it swaps, violet where it moves values to another array. " +
+	"The number is how many operations it took.";
+
 const state = {
-	algorithm: algorithms[0],
+	algorithm: null as AlgorithmEntry | null,
 	size: 64,
 	shape: "random" as Shape,
 	seed: newSeed(),
@@ -24,20 +30,32 @@ const state = {
 };
 
 let values: number[] = [];
+let inputKey = "";
 const recordings = new Map<string, Recording>();
-let rec!: Recording;
-let player!: Player;
+let rec: Recording | null = null;
+let player: Player | null = null;
 let costing = 0;
 let lastMarks = new Map<number, Mark>();
 
+const app = $("app");
 const stage = new Stage($("stage"));
 const sound = new Sound();
 const strip = new Strip($<HTMLCanvasElement>("strip"), (op, dragging) => {
 	$("stage").classList.toggle("is-scrubbing", dragging);
 	jump(op);
 });
+const source = new SourceView($("source-tabs"), $("source"), $("source-status"), $("source-file"));
 
-// ---- URL: #algo=mergeSortInMemory&n=64&shape=random&seed=123 ----
+// ---- URL: #algo=mergeSortInMemory&n=64&shape=random&seed=123, no algo = the list ----
+
+function hashFor(algorithm: AlgorithmEntry | null) {
+	const params = new URLSearchParams();
+	if (algorithm) params.set("algo", algorithm.id);
+	params.set("n", String(state.size));
+	params.set("shape", state.shape);
+	params.set("seed", String(state.seed));
+	return `#${params}`;
+}
 
 function readHash() {
 	const params = new URLSearchParams(location.hash.slice(1));
@@ -50,14 +68,21 @@ function readHash() {
 	if (params.has("seed") && Number.isFinite(seed)) state.seed = seed;
 }
 
-function writeHash() {
-	const params = new URLSearchParams({
-		algo: state.algorithm.id,
-		n: String(state.size),
-		shape: state.shape,
-		seed: String(state.seed),
-	});
-	history.replaceState(null, "", `#${params}`);
+/** Input changes replace the history entry, picking an algorithm adds one so Back returns to the list. */
+function replaceHash() {
+	history.replaceState(null, "", hashFor(state.algorithm));
+	updateLinks();
+}
+
+function route() {
+	readHash();
+	$<HTMLSelectElement>("size").value = String(state.size);
+	$<HTMLSelectElement>("shape").value = state.shape;
+	const key = `${state.size}/${state.shape}/${state.seed}`;
+	if (key !== inputKey) loadInput();
+	if (state.algorithm) showDetail(state.algorithm);
+	else showIndex();
+	replaceHash();
 }
 
 // ---- Speed ----
@@ -74,12 +99,15 @@ function applySpeed() {
 	$("stage").style.setProperty("--t", `${seconds}s`);
 }
 
-// ---- Loading ----
+// ---- Input and recordings ----
 
 function loadInput() {
+	inputKey = `${state.size}/${state.shape}/${state.seed}`;
 	values = makeInput(state.size, state.shape, state.seed);
 	recordings.clear();
-	select(state.algorithm);
+	rec = null;
+	player = null;
+	buildLists();
 	costAll();
 }
 
@@ -88,26 +116,178 @@ function recordingFor(entry: AlgorithmEntry): Recording {
 	if (!found) {
 		found = record(entry.run, values);
 		recordings.set(entry.id, found);
+		updateLists();
 	}
 	return found;
 }
 
-function select(entry: AlgorithmEntry) {
+function skipsCosting(entry: AlgorithmEntry) {
+	return !!entry.maxSizeForCosting && state.size > entry.maxSizeForCosting;
+}
+
+/** Records every algorithm on the current input in the background, for the lists. */
+function costAll() {
+	const run = ++costing;
+	const queue = algorithms.filter((a) => !recordings.has(a.id) && !skipsCosting(a));
+	const next = () => {
+		if (run !== costing) return;
+		const entry = queue.shift();
+		if (!entry) return;
+		recordingFor(entry);
+		setTimeout(next, 0);
+	};
+	setTimeout(next, 0);
+}
+
+// ---- The two algorithm lists: the index page and the ranking next to a run ----
+
+interface Row {
+	entry: AlgorithmEntry;
+	links: HTMLAnchorElement[];
+	costs: HTMLElement[];
+	bars: HTMLElement[];
+	strip: Strip;
+	stripShown: Recording | null;
+}
+let rows: Row[] = [];
+
+function el<K extends keyof HTMLElementTagNameMap>(tag: K, className: string, text?: string) {
+	const node = document.createElement(tag);
+	node.className = className;
+	if (text !== undefined) node.textContent = text;
+	return node;
+}
+
+function buildLists() {
+	const indexList = $("index-list");
+	const sideList = $("algos");
+	indexList.replaceChildren();
+	sideList.replaceChildren();
+	rows = algorithms.map((entry) => {
+		// Index page: name and facts, the run as a strip, the cost
+		const big = el("a", "entry");
+		const head = el("span", "entry__head");
+		head.append(el("span", "entry__name", entry.name), el("span", "entry__facts", factsOf(entry).join(" · ")));
+		const canvas = el("canvas", "strip strip--mini");
+		canvas.setAttribute("aria-hidden", "true");
+		const bigCost = el("span", "entry__cost");
+		const bigBar = el("span", "algo__bar");
+		big.append(head, canvas, bigCost, bigBar);
+		indexList.append(wrap(big));
+
+		// Next to a run: compact ranking
+		const small = el("a", "algo");
+		const smallCost = el("span", "algo__cost");
+		const smallBar = el("span", "algo__bar");
+		small.append(el("span", "algo__name", entry.name), smallCost, smallBar);
+		sideList.append(wrap(small));
+
+		return { entry, links: [big, small], costs: [bigCost, smallCost], bars: [bigBar, smallBar], strip: new Strip(canvas), stripShown: null };
+	});
+	updateLinks();
+	updateLists();
+}
+
+function wrap(child: HTMLElement) {
+	const li = document.createElement("li");
+	li.append(child);
+	return li;
+}
+
+function updateLinks() {
+	for (const row of rows) {
+		for (const link of row.links) {
+			link.href = hashFor(row.entry);
+			if (row.entry === state.algorithm) link.setAttribute("aria-current", "page");
+			else link.removeAttribute("aria-current");
+		}
+	}
+	$<HTMLAnchorElement>("crumb").href = hashFor(null);
+}
+
+function updateLists() {
+	let max = 1;
+	for (const r of recordings.values()) if (!r.truncated && !r.error) max = Math.max(max, r.totalOps);
+	for (const row of rows) {
+		const r = recordings.get(row.entry.id);
+		// Gave up, or too slow to even try: same mark either way
+		const endless = r ? r.truncated : skipsCosting(row.entry);
+		const text = r?.error ? "error" : endless ? "∞" : r ? r.totalOps.toLocaleString("en") : "…";
+		for (const cost of row.costs) cost.textContent = text;
+		for (const bar of row.bars) {
+			bar.classList.toggle("algo__bar--off", endless || !!r?.error);
+			bar.style.width = endless || r?.error ? "100%" : r ? `${(r.totalOps / max) * 100}%` : "0";
+		}
+		if (r && row.stripShown !== r) {
+			row.stripShown = r;
+			row.strip.load(r);
+		}
+	}
+}
+
+function factsOf(entry: AlgorithmEntry) {
+	return [...entry.facts, entry.stable ? "stable" : "not stable"];
+}
+
+// ---- Views ----
+
+function setText(node: HTMLElement, text: string) {
+	// `[words](url)` becomes a link, the rest stays text
+	node.replaceChildren();
+	const pattern = /\[([^\]]+)\]\(([^)]+)\)/g;
+	let last = 0;
+	for (const match of text.matchAll(pattern)) {
+		node.append(text.slice(last, match.index));
+		const link = Object.assign(document.createElement("a"), { href: match[2], textContent: match[1], target: "_blank", rel: "noopener" });
+		node.append(link);
+		last = match.index + match[0].length;
+	}
+	node.append(text.slice(last));
+}
+
+function showIndex() {
 	setPlaying(false);
-	state.algorithm = entry;
-	rec = recordingFor(entry);
+	app.dataset.view = "index";
+	$("index-input-slot").append($("input"));
+	$("algo-name").textContent = "Sorting algorithms";
+	setText($("algo-desc"), INDEX_TEXT);
+	$("algo-facts").replaceChildren();
+	document.title = "Sorting, one swap at a time";
+}
+
+function laneLabelFor(entry: AlgorithmEntry) {
+	return (lane: number) => (lane === 0 ? "array 0" : entry.laneLabel?.(lane) ?? `array ${lane}`);
+}
+
+function showDetail(entry: AlgorithmEntry) {
+	setPlaying(false);
+	app.dataset.view = "detail";
+	document.querySelector(".pick")!.prepend($("input"));
+	const nextRec = recordingFor(entry);
+	if (nextRec === rec && player) return;
+	rec = nextRec;
 	player = new Player(rec);
 	lastMarks = new Map();
-	stage.load(rec, player);
+	app.style.setProperty("--lanes", String(rec.laneCount));
+	stage.load(rec, player, laneLabelFor(entry));
 	strip.load(rec);
+	source.load(rec, entry.file);
 
 	$("algo-name").textContent = entry.name;
-	$("algo-desc").textContent = entry.description;
+	setText($("algo-desc"), entry.description);
+	$<HTMLAnchorElement>("wiki").href = entry.wikipedia;
 	$("algo-facts").replaceChildren(
-		...entry.facts.map((fact) => Object.assign(document.createElement("li"), { textContent: fact })),
+		...factsOf(entry).map((fact) => {
+			const li = document.createElement("li");
+			if (fact === "stable" || fact === "not stable") {
+				li.append(Object.assign(document.createElement("a"), { href: STABLE_URL, textContent: fact, target: "_blank", rel: "noopener" }));
+			} else {
+				li.textContent = fact;
+			}
+			return li;
+		}),
 	);
-	$("source").textContent = sourceOf(entry).replace(/\t/g, "    ");
-	$("source-file").textContent = `src/sorting-system/algoritms/${entry.file}`;
+	$("stat-read-box").hidden = rec.reads[rec.length] === 0;
 	document.title = `${entry.name} · Sorting, one swap at a time`;
 
 	const notice = $("notice");
@@ -122,67 +302,14 @@ function select(entry: AlgorithmEntry) {
 		notice.hidden = false;
 		notice.textContent = "The algorithm finished, but array 0 is not sorted.";
 	}
-
-	renderList();
+	updateLinks();
 	update(0, 0);
-	writeHash();
-}
-
-/** Records every algorithm on the current input in the background, for the cost list. */
-function costAll() {
-	const run = ++costing;
-	const queue = algorithms.filter((a) => !recordings.has(a.id));
-	const next = () => {
-		if (run !== costing) return;
-		const entry = queue.shift();
-		if (!entry) return;
-		if (!entry.maxSizeForCosting || state.size <= entry.maxSizeForCosting) recordingFor(entry);
-		renderList();
-		setTimeout(next, 0);
-	};
-	setTimeout(next, 0);
-}
-
-function renderList() {
-	const list = $("algos");
-	let max = 1;
-	for (const r of recordings.values()) if (!r.truncated && !r.error) max = Math.max(max, r.totalOps);
-	list.replaceChildren(
-		...algorithms.map((entry) => {
-			const r = recordings.get(entry.id);
-			const li = document.createElement("li");
-			const button = document.createElement("button");
-			button.type = "button";
-			button.className = "algo";
-			button.setAttribute("aria-pressed", String(entry === state.algorithm));
-			const name = document.createElement("span");
-			name.className = "algo__name";
-			name.textContent = entry.name;
-			const cost = document.createElement("span");
-			cost.className = "algo__cost";
-			const bar = document.createElement("span");
-			bar.className = "algo__bar";
-			if (!r) {
-				cost.textContent = entry.maxSizeForCosting && state.size > entry.maxSizeForCosting ? "∞" : "…";
-			} else if (r.truncated || r.error) {
-				cost.textContent = r.error ? "error" : "∞";
-				bar.style.width = "100%";
-				bar.classList.add("algo__bar--off");
-			} else {
-				cost.textContent = r.totalOps.toLocaleString("en");
-				bar.style.width = `${(r.totalOps / max) * 100}%`;
-			}
-			button.append(name, cost, bar);
-			button.addEventListener("click", () => select(entry));
-			li.append(button);
-			return li;
-		}),
-	);
 }
 
 // ---- Playback ----
 
 function update(from: number, steps: number) {
+	if (!rec || !player || !state.algorithm) return;
 	const to = player.cursor;
 	if (to > from) {
 		lastMarks = marksFor(rec, player, Math.max(from, to - Math.min(steps || 1, TRAIL)), to);
@@ -194,9 +321,11 @@ function update(from: number, steps: number) {
 	const done = player.atEnd && rec.sorted && rec.length > 0;
 	stage.render(player, lastMarks, done);
 	strip.draw(to);
+	source.update(player, laneLabelFor(state.algorithm));
 
 	const format = (n: number) => n.toLocaleString("en");
 	$("stat-compare").textContent = format(rec.compares[to]);
+	$("stat-read").textContent = format(rec.reads[to]);
 	$("stat-swap").textContent = format(rec.swaps[to]);
 	$("stat-move").textContent = format(rec.moves[to]);
 	$("stat-step").textContent = `${format(to)} / ${format(rec.length)}`;
@@ -211,12 +340,14 @@ function update(from: number, steps: number) {
 }
 
 function jump(target: number) {
+	if (!player) return;
 	const from = player.cursor;
 	player.seek(target);
 	update(from, 1);
 }
 
 function setPlaying(playing: boolean) {
+	if (playing && !player) return;
 	if (playing && player?.atEnd) jump(0);
 	state.playing = playing;
 	const button = $("btn-play");
@@ -229,7 +360,7 @@ let last = performance.now();
 function frame(now: number) {
 	const dt = Math.min(0.1, (now - last) / 1000);
 	last = now;
-	if (state.playing) {
+	if (state.playing && player) {
 		carry += dt * opsPerSecond();
 		const steps = Math.min(MAX_OPS_PER_FRAME, Math.floor(carry));
 		carry -= Math.floor(carry);
@@ -248,27 +379,26 @@ function frame(now: number) {
 // ---- Controls ----
 
 function setup() {
-	readHash();
-
 	const size = $<HTMLSelectElement>("size");
 	size.replaceChildren(...sizes.map((n) => new Option(String(n), String(n))));
-	size.value = String(state.size);
 	size.addEventListener("change", () => {
 		state.size = Number(size.value);
-		loadInput();
+		replaceHash();
+		route();
 	});
 
 	const shape = $<HTMLSelectElement>("shape");
 	shape.replaceChildren(...Object.entries(shapes).map(([key, label]) => new Option(label, key)));
-	shape.value = state.shape;
 	shape.addEventListener("change", () => {
 		state.shape = shape.value as Shape;
-		loadInput();
+		replaceHash();
+		route();
 	});
 
 	const newInput = () => {
 		state.seed = newSeed();
-		loadInput();
+		replaceHash();
+		route();
 	};
 	$("btn-new").addEventListener("click", newInput);
 
@@ -283,53 +413,41 @@ function setup() {
 	const soundBox = $<HTMLInputElement>("sound");
 	soundBox.addEventListener("change", () => sound.setEnabled(soundBox.checked));
 
+	const pauseThen = (action: () => void) => () => {
+		setPlaying(false);
+		action();
+	};
 	$("btn-play").addEventListener("click", () => setPlaying(!state.playing));
-	$("btn-step").addEventListener("click", () => {
-		setPlaying(false);
-		jump(player.cursor + 1);
-	});
-	$("btn-back").addEventListener("click", () => {
-		setPlaying(false);
-		jump(player.cursor - 1);
-	});
-	$("btn-start").addEventListener("click", () => {
-		setPlaying(false);
-		jump(0);
-	});
-	$("btn-end").addEventListener("click", () => {
-		setPlaying(false);
-		jump(rec.length);
-	});
+	$("btn-step").addEventListener("click", pauseThen(() => jump((player?.cursor ?? 0) + 1)));
+	$("btn-back").addEventListener("click", pauseThen(() => jump((player?.cursor ?? 0) - 1)));
+	$("btn-start").addEventListener("click", pauseThen(() => jump(0)));
+	$("btn-end").addEventListener("click", pauseThen(() => jump(rec?.length ?? 0)));
 
 	document.addEventListener("keydown", (event) => {
 		const target = event.target as HTMLElement;
 		if (event.ctrlKey || event.metaKey || event.altKey) return;
 		if (target.matches("input[type=range], select, textarea")) return;
+		const detail = app.dataset.view === "detail";
 		const actions: Record<string, () => void> = {
-			" ": () => setPlaying(!state.playing),
-			ArrowRight: () => $("btn-step").click(),
-			ArrowLeft: () => $("btn-back").click(),
-			Home: () => $("btn-start").click(),
-			End: () => $("btn-end").click(),
 			n: newInput,
+			...(detail && {
+				" ": () => setPlaying(!state.playing),
+				ArrowRight: () => $("btn-step").click(),
+				ArrowLeft: () => $("btn-back").click(),
+				Home: () => $("btn-start").click(),
+				End: () => $("btn-end").click(),
+				Escape: () => (location.hash = hashFor(null)),
+			}),
 		};
 		const action = actions[event.key];
-		if (action && !(event.key === " " && target.matches("button"))) {
+		if (action && !(event.key === " " && target.matches("button, a"))) {
 			event.preventDefault();
 			action();
 		}
 	});
 
-	window.addEventListener("hashchange", () => {
-		const before = `${state.size}/${state.shape}/${state.seed}`;
-		readHash();
-		size.value = String(state.size);
-		shape.value = state.shape;
-		if (before !== `${state.size}/${state.shape}/${state.seed}`) loadInput();
-		else select(state.algorithm);
-	});
-
-	loadInput();
+	window.addEventListener("hashchange", route);
+	route();
 	requestAnimationFrame(frame);
 }
 

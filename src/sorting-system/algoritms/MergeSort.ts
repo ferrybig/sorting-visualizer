@@ -28,7 +28,7 @@ export function* mergeInMemory(from: number, to: number, split: number, fromArra
     let b = split;
     let newIndex = from;
     while (a < split && b < to) {
-        if ((yield compareAdvanced(fromArray, a, fromArray, b)) < 0) {
+        if ((yield compareAdvanced(fromArray, a, fromArray, b)) <= 0) {
             yield swapAdvanced(fromArray, a, toArray, newIndex);
             newIndex++;
             a++;

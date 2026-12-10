@@ -13,17 +13,22 @@ export class Strip {
 
 	constructor(
 		private readonly canvas: HTMLCanvasElement,
-		private readonly onSeek: (op: number, dragging: boolean) => void,
+		private readonly onSeek?: (op: number, dragging: boolean) => void,
 	) {
 		this.ctx = canvas.getContext("2d")!;
 		new ResizeObserver(() => this.draw(this.cursor)).observe(canvas);
 		matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => this.draw(this.cursor));
+		if (onSeek) this.listen(onSeek);
+	}
+
+	private listen(onSeek: (op: number, dragging: boolean) => void) {
+		const canvas = this.canvas;
 
 		const seekAt = (event: PointerEvent, dragging: boolean) => {
 			if (!this.rec) return;
 			const box = canvas.getBoundingClientRect();
 			const fraction = Math.min(1, Math.max(0, (event.clientX - box.left) / box.width));
-			this.onSeek(Math.round(fraction * this.rec.length), dragging);
+			onSeek(Math.round(fraction * this.rec.length), dragging);
 		};
 		canvas.addEventListener("pointerdown", (event) => {
 			canvas.setPointerCapture(event.pointerId);
@@ -40,15 +45,15 @@ export class Strip {
 			if (target !== undefined) {
 				event.preventDefault();
 				event.stopPropagation();
-				this.onSeek(this.cursor + target, false);
+				onSeek(this.cursor + target, false);
 			}
 		});
 	}
 
 	load(rec: Recording) {
 		this.rec = rec;
-		this.canvas.setAttribute("aria-valuemax", String(rec.length));
-		this.draw(0);
+		if (this.onSeek) this.canvas.setAttribute("aria-valuemax", String(rec.length));
+		this.draw(this.onSeek ? 0 : rec.length);
 	}
 
 	draw(cursor: number) {
@@ -62,8 +67,10 @@ export class Strip {
 			canvas.width = width;
 			canvas.height = height;
 		}
-		this.canvas.setAttribute("aria-valuenow", String(cursor));
-		this.canvas.setAttribute("aria-valuetext", `Step ${cursor} of ${rec?.length ?? 0}`);
+		if (this.onSeek) {
+			this.canvas.setAttribute("aria-valuenow", String(cursor));
+			this.canvas.setAttribute("aria-valuetext", `Step ${cursor} of ${rec?.length ?? 0}`);
+		}
 		const ctx = this.ctx;
 		const style = getComputedStyle(canvas);
 		for (const key of Object.keys(this.colors) as (keyof typeof this.colors)[]) {
@@ -77,7 +84,7 @@ export class Strip {
 		for (let x = 0; x < width; x++) {
 			const start = Math.floor((x / width) * total);
 			const end = Math.max(start + 1, Math.floor(((x + 1) / width) * total));
-			const c = rec.compares[end] - rec.compares[start];
+			const c = rec.compares[end] - rec.compares[start] + rec.reads[end] - rec.reads[start];
 			const s = rec.swaps[end] - rec.swaps[start];
 			const m = rec.moves[end] - rec.moves[start];
 			const sum = c + s + m || 1;
@@ -91,7 +98,9 @@ export class Strip {
 			}
 		}
 		ctx.globalAlpha = 1;
-		ctx.fillStyle = this.colors.ink;
-		ctx.fillRect(Math.min(width - 2 * dpr, playedUntil), 0, 2 * dpr, height);
+		if (this.onSeek) {
+			ctx.fillStyle = this.colors.ink;
+			ctx.fillRect(Math.min(width - 2 * dpr, playedUntil), 0, 2 * dpr, height);
+		}
 	}
 }

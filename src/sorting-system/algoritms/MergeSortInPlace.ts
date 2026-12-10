@@ -15,7 +15,7 @@ export const mergeSortInPlace: SortingProvider = function* (from, to) {
 	let start2 = split;
 	while (start < mid && start2 < to) {
 		// If element 1 is in right place
-		if ((yield compare(start, start2)) < 0) {
+		if ((yield compare(start, start2)) <= 0) {
 			start++;
 		} else {
 			let index = start2;

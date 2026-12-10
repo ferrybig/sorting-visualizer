@@ -3,19 +3,28 @@
 	<head>
 		<meta charset="UTF-8" />
 		<meta name="viewport" content="width=device-width, initial-scale=1.0" />
-		<meta name="description" content="Watch sorting algorithms compare, swap and move values between arrays, step by step." />
+		<meta name="description" content="Watch sorting algorithms compare, swap and move values between arrays, step by step, next to their source code." />
 		<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Crect width='16' height='16' fill='%230b1820'/%3E%3Cpath fill='%2322b8ff' d='M2 12h2v2H2zM5 9h2v5H5zM8 6h2v8H8zM11 3h2v11h-2z'/%3E%3C/svg%3E" />
 		<title>Sorting, one swap at a time</title>
 	</head>
 	<body>
-		<main class="app">
+		<main class="app" id="app" data-view="index">
 			<header class="head">
-				<h1 class="head__name" id="algo-name">Sorting</h1>
+				<div class="head__main">
+					<a class="crumb" id="crumb" href="#">← All sorting algorithms</a>
+					<h1 class="head__name" id="algo-name">Sorting algorithms</h1>
+				</div>
 				<div class="head__about">
+					<a class="wiki" id="wiki" target="_blank" rel="noopener">Wikipedia ↗</a>
 					<ul class="facts" id="algo-facts"></ul>
 					<p class="head__desc" id="algo-desc"></p>
 				</div>
 			</header>
+
+			<section class="index" id="index" aria-label="All algorithms">
+				<div class="index__input" id="index-input-slot"></div>
+				<ol class="index__list" id="index-list"></ol>
+			</section>
 
 			<section class="stage" id="stage" aria-label="Arrays being sorted"></section>
 
@@ -36,6 +45,7 @@
 					<label class="toggle"><input type="checkbox" id="sound" /> <span class="label">Sound</span></label>
 					<dl class="stats">
 						<div class="stat stat--compare"><dt>Compares</dt><dd id="stat-compare">0</dd></div>
+						<div class="stat stat--compare" id="stat-read-box"><dt>Reads</dt><dd id="stat-read">0</dd></div>
 						<div class="stat stat--swap"><dt>Swaps</dt><dd id="stat-swap">0</dd></div>
 						<div class="stat stat--move"><dt>Moves</dt><dd id="stat-move">0</dd></div>
 						<div class="stat stat--step"><dt>Step</dt><dd id="stat-step">0</dd></div>
@@ -44,23 +54,23 @@
 				<p class="notice" id="notice" hidden></p>
 			</section>
 
-			<section class="lower">
-				<div class="half half--pick">
-					<div class="input">
-						<h2 class="label">Input</h2>
-						<div class="input__row">
-							<label><span class="label">Values</span> <select id="size"></select></label>
-							<label><span class="label">Shape</span> <select id="shape"></select></label>
-							<button type="button" id="btn-new" title="New random input (N)">New input</button>
-						</div>
-					</div>
-					<h2 class="label">Algorithm <span class="label__aside">total operations on this input</span></h2>
-					<ol class="algos" id="algos"></ol>
-				</div>
-				<div class="half half--source">
+			<section class="code" aria-label="Source code">
+				<div class="code__head">
 					<h2 class="label">Source <span class="label__aside" id="source-file"></span></h2>
-					<pre class="source"><code id="source"></code></pre>
+					<div class="tabs" id="source-tabs"></div>
 				</div>
+				<p class="code__status" id="source-status" aria-live="off"></p>
+				<pre class="source" id="source"></pre>
+			</section>
+
+			<section class="pick" aria-label="Input and algorithm">
+				<div class="input" id="input">
+					<label><span class="label">Values</span> <select id="size"></select></label>
+					<label><span class="label">Shape</span> <select id="shape"></select></label>
+					<button type="button" id="btn-new" title="New random input (N)">New input</button>
+				</div>
+				<h2 class="label">Algorithm <span class="label__aside">total operations on this input</span></h2>
+				<ol class="algos" id="algos"></ol>
 			</section>
 		</main>
 		<script type="module" src="/src/main.ts"></script>

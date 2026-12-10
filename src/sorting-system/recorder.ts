@@ -1,4 +1,5 @@
 import type { SortingProvider } from "./SortingGenerator";
+import { site } from "./sourceSite";
 
 /** Above this many recorded operations the run is cut off (bogo sort never ends). */
 export const MAX_OPS = 1_000_000;
@@ -7,6 +8,7 @@ export const MAX_LANES = 16;
 
 export const OP_COMPARE = 0;
 export const OP_SWAP = 1;
+export const OP_GET = 2;
 
 export const EMPTY = -1;
 
@@ -32,10 +34,15 @@ export class Recording {
 	size = new Int32Array(1024);
 	/** For compares: -1, 0 or 1, what the algorithm was told. */
 	result = new Int8Array(1024);
+	/** Source line that produced the op, as an index into `files` and a 1-based line (0 = unknown). */
+	siteFile = new Uint8Array(1024);
+	siteLine = new Uint16Array(1024);
+	files: string[] = [];
 	/** Element-level running totals; entry i counts what happened in ops 0..i-1. */
 	compares = new Uint32Array(1025);
 	swaps = new Uint32Array(1025);
 	moves = new Uint32Array(1025);
+	reads = new Uint32Array(1025);
 
 	laneCount = 1;
 	truncated = false;
@@ -51,12 +58,13 @@ export class Recording {
 	) {}
 
 	get totalOps(): number {
-		return this.compares[this.length] + this.swaps[this.length] + this.moves[this.length];
+		const i = this.length;
+		return this.compares[i] + this.reads[i] + this.swaps[i] + this.moves[i];
 	}
 
 	private grow() {
 		const capacity = this.kind.length * 2;
-		const resize = <T extends Uint8Array | Int8Array | Int32Array | Uint32Array>(array: T, extra = 0): T => {
+		const resize = <T extends Uint8Array | Int8Array | Uint16Array | Int32Array | Uint32Array>(array: T, extra = 0): T => {
 			const next = new (array.constructor as new (length: number) => T)(capacity + extra);
 			next.set(array);
 			return next;
@@ -68,6 +76,9 @@ export class Recording {
 		this.indexB = resize(this.indexB);
 		this.size = resize(this.size);
 		this.result = resize(this.result);
+		this.siteFile = resize(this.siteFile);
+		this.siteLine = resize(this.siteLine);
+		this.reads = resize(this.reads, 1);
 		this.compares = resize(this.compares, 1);
 		this.swaps = resize(this.swaps, 1);
 		this.moves = resize(this.moves, 1);
@@ -84,6 +95,12 @@ export class Recording {
 		this.size[i] = size;
 		this.result[i] = result;
 		this.compares[i + 1] = this.compares[i] + (kind === OP_COMPARE ? 1 : 0);
+		this.reads[i + 1] = this.reads[i] + (kind === OP_GET ? 1 : 0);
+		let file = this.files.indexOf(site.file);
+		if (file < 0) file = this.files.push(site.file) - 1;
+		this.siteFile[i] = file;
+		this.siteLine[i] = site.line;
+		site.line = 0;
 		this.swaps[i + 1] = this.swaps[i] + swapped;
 		this.moves[i + 1] = this.moves[i] + moved;
 	}
@@ -139,6 +156,7 @@ export function record(algorithm: SortingProvider, values: readonly number[], ma
 				rec.truncated = true;
 				break;
 			}
+			site.line = 0;
 			const step = generator.next(answer);
 			if (step.done) break;
 			const instruction = step.value;
@@ -182,6 +200,14 @@ export function record(algorithm: SortingProvider, values: readonly number[], ma
 				rec.push(OP_SWAP, pointerA, indexA, pointerB, indexB, size, 0, swapped, moved);
 				applySwap(lanes, rec, rec.length - 1);
 				answer = 0;
+			} else if (instruction[0] === "get") {
+				const [, index, pointer] = instruction;
+				const what = `get(${pointer}:${index})`;
+				const la = lane(pointer, what);
+				checkRange(pointer, index, 1, what);
+				if (la[index] === EMPTY) throw new AlgorithmError(`${what}: reads an empty slot`);
+				answer = values[la[index]];
+				rec.push(OP_GET, pointer, index, pointer, index, 1, 0, 0, 0);
 			} else {
 				throw new AlgorithmError(`Unknown instruction ${JSON.stringify(instruction)}`);
 			}
