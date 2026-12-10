@@ -2,13 +2,18 @@ import type { SortingProvider } from "./sorting-system/SortingGenerator";
 import { binaryInsertionSort } from "./sorting-system/algoritms/BinaryInsertionSort";
 import { bogoSort } from "./sorting-system/algoritms/BogoSort";
 import { bubbleSort } from "./sorting-system/algoritms/BubbleSort";
+import { bucketSort, BUCKETS } from "./sorting-system/algoritms/BucketSort";
 import { cocktailSort } from "./sorting-system/algoritms/CocktailSort";
 import { combSort } from "./sorting-system/algoritms/CombSort";
+import { countingSort } from "./sorting-system/algoritms/CountingSort";
 import { gnomeSort } from "./sorting-system/algoritms/GnomeSort";
+import { heapSort } from "./sorting-system/algoritms/HeapSort";
 import { insertionSort } from "./sorting-system/algoritms/InsertionSort";
+import { introSort } from "./sorting-system/algoritms/IntroSort";
 import { mergeSortInMemory } from "./sorting-system/algoritms/MergeSort";
 import { mergeSortInPlace } from "./sorting-system/algoritms/MergeSortInPlace";
 import { oddEvenSort } from "./sorting-system/algoritms/OddEvenSort";
+import { pancakeSort } from "./sorting-system/algoritms/PancakeSort";
 import { quickSort } from "./sorting-system/algoritms/QuickSort";
 import { quickSortHoare } from "./sorting-system/algoritms/QuickSortHoare";
 import { radixSort, RADIX } from "./sorting-system/algoritms/RadixSort";
@@ -104,6 +109,12 @@ export const algorithms: AlgorithmEntry[] = [
 		description: "Insertion sort over every gap from a fixed list (701, 301, 132, 57, 23, 10, 4, 1). By the time the gap is 1 the array is nearly sorted, which is where insertion sort is fast.",
 	},
 	{
+		id: "heapSort", name: "Heap sort", run: heapSort, file: "HeapSort.ts", stable: false,
+		facts: ["O(n log n) worst case", "in place"],
+		wikipedia: `${WIKI}Heapsort`,
+		description: "The array itself becomes a max-heap: the children of slot i are 2i+1 and 2i+2, and every parent is larger than its children. Building the heap sifts every non-leaf down; each sorting step then swaps the root — the largest value — to the end and sifts the new root down. Unlike quick sort, the worst case stays O(n log n) whatever the input.",
+	},
+	{
 		id: "quickSort", name: "Quick sort, Lomuto", run: quickSort, file: "QuickSort.ts", stable: false,
 		facts: ["O(n log n) average", "O(n²) worst", "in place"],
 		wikipedia: `${WIKI}Quicksort#Lomuto_partition_scheme`,
@@ -114,6 +125,12 @@ export const algorithms: AlgorithmEntry[] = [
 		facts: ["O(n log n) average", "O(n²) worst", "in place"],
 		wikipedia: `${WIKI}Quicksort#Hoare_partition_scheme`,
 		description: `Takes the middle value as pivot. Two pointers start at both ends and walk towards each other, each stopping at a value on the wrong side, and those two are swapped. The [Hoare partition scheme](${WIKI}Quicksort#Hoare_partition_scheme) does about three times fewer swaps than Lomuto, and the middle pivot copes well with sorted input.`,
+	},
+	{
+		id: "introSort", name: "Introsort", run: introSort, file: "IntroSort.ts", stable: false,
+		facts: ["O(n log n) worst case", "in place"],
+		wikipedia: `${WIKI}Introsort`,
+		description: `The sort behind C++ std::sort. Quick sort with a middle pivot and [Hoare partition](${WIKI}Quicksort#Hoare_partition_scheme), but when the recursion gets deeper than 2·log2(n) the range is finished with [heap sort](${WIKI}Heapsort), so an unlucky pivot can no longer cause O(n²). Ranges below 16 values are left to one final [insertion sort](${WIKI}Insertion_sort).`,
 	},
 	{
 		id: "mergeSortInPlace", name: "Merge sort, in place", run: mergeSortInPlace, file: "MergeSortInPlace.ts", stable: true,
@@ -139,6 +156,26 @@ export const algorithms: AlgorithmEntry[] = [
 		facts: ["O(n·k) for k digits", "no compares", "uses a second array"],
 		wikipedia: `${WIKI}Radix_sort#Least_significant_digit`,
 		description: `Never compares two values. Each pass is a [counting sort](${WIKI}Counting_sort) on one base-${RADIX} digit, starting with the last one. First it reads every value and counts how often each digit occurs, which tells where the group for each digit starts. Then it moves every value to the other array, straight into its group. Values within a group keep their order, so after the pass for the leftmost digit everything is in order.`,
+	},
+	{
+		id: "countingSort", name: "Counting sort", run: countingSort, file: "CountingSort.ts", stable: true,
+		facts: ["O(n + k) for k distinct values", "no compares", "uses a second array"],
+		wikipedia: `${WIKI}Counting_sort`,
+		laneLabel: () => "sorted",
+		description: "Never compares two values. It reads every value once and counts how often each value occurs, which tells where the group for each value starts in the output. Then it moves every value to the second array, straight into its group. Values within a group keep their order, so the result is stable.",
+	},
+	{
+		id: "bucketSort", name: "Bucket sort", run: bucketSort, file: "BucketSort.ts", stable: true,
+		facts: ["O(n) average on uniform values", "uses extra arrays"],
+		wikipedia: `${WIKI}Bucket_sort`,
+		laneLabel: (lane) => `bucket ${lane}`,
+		description: `Each value is moved to the array of its bucket — value × ${BUCKETS} ÷ (max + 1) — so similar values land together. Every bucket is then sorted with [insertion sort](${WIKI}Insertion_sort) and the buckets are copied back in order. With values spread evenly, as in the random input, every bucket stays small.`,
+	},
+	{
+		id: "pancakeSort", name: "Pancake sort", run: pancakeSort, file: "PancakeSort.ts", stable: false,
+		facts: ["O(n²)", "in place", "only flips prefixes"],
+		wikipedia: `${WIKI}Pancake_sorting`,
+		description: "The only allowed move is flipping the top of the stack: reversing the first k values. To sort, the largest value of the unsorted part is flipped to the front, and flipping the whole unsorted part then drops it at the end, where it stays.",
 	},
 	{
 		id: "bogoSort", name: "Bogo sort", run: bogoSort, file: "BogoSort.ts", stable: false,
