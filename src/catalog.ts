@@ -133,10 +133,9 @@ export const algorithms: AlgorithmEntry[] = [
 	},
 	{
 		id: "radixSort", name: "Radix sort", run: radixSort, file: "RadixSort.ts", stable: true,
-		facts: ["O(n·k) for k digits", "no compares", `${RADIX} extra arrays`],
+		facts: ["O(n·k) for k digits", "no compares", "uses a second array"],
 		wikipedia: `${WIKI}Radix_sort#Least_significant_digit`,
-		laneLabel: (lane) => `bucket ${lane - 1}`,
-		description: `Never compares two values. It reads each one and drops it into the array for its last base-${RADIX} digit, straight below the slot it ends up in (a [counting sort](${WIKI}Counting_sort)), then lifts the buckets back up. The next pass does the digit before that. Each pass keeps the order of the one before, so once the leftmost digit is done everything is in order.`,
+		description: `Never compares two values. Each pass is a [counting sort](${WIKI}Counting_sort) on one base-${RADIX} digit, starting with the last one. First it reads every value and counts how often each digit occurs, which tells where the group for each digit starts. Then it moves every value to the other array, straight into its group. Values within a group keep their order, so after the pass for the leftmost digit everything is in order.`,
 	},
 	{
 		id: "bogoSort", name: "Bogo sort", run: bogoSort, file: "BogoSort.ts", stable: false,

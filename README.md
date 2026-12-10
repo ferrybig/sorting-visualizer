@@ -42,7 +42,7 @@ for that: `vite-plugin-source-lines.ts` rewrites every `compare(`, `swap(`, … 
 
 The test in `test/algorithms.test.ts` picks it up automatically.
 
-`RadixSort.ts` shows how to use extra arrays as buckets. For stable algorithms set `stable: true`
+`RadixSort.ts` shows `get` and moving values between two arrays. For stable algorithms set `stable: true`
 in the catalog; the test then checks that equal values keep their order.
 
 ## Keys
