@@ -121,14 +121,11 @@ function recordingFor(entry: AlgorithmEntry): Recording {
 	return found;
 }
 
-function skipsCosting(entry: AlgorithmEntry) {
-	return !!entry.maxSizeForCosting && state.size > entry.maxSizeForCosting;
-}
 
 /** Records every algorithm on the current input in the background, for the lists. */
 function costAll() {
 	const run = ++costing;
-	const queue = algorithms.filter((a) => !recordings.has(a.id) && !skipsCosting(a));
+	const queue = algorithms.filter((a) => !recordings.has(a.id) && !a.unranked);
 	const next = () => {
 		if (run !== costing) return;
 		const entry = queue.shift();
@@ -207,16 +204,20 @@ function updateLinks() {
 
 function updateLists() {
 	let max = 1;
-	for (const r of recordings.values()) if (!r.truncated && !r.error) max = Math.max(max, r.totalOps);
 	for (const row of rows) {
 		const r = recordings.get(row.entry.id);
-		// Gave up, or too slow to even try: same mark either way
-		const endless = r ? r.truncated : skipsCosting(row.entry);
+		if (r && !r.truncated && !r.error && !row.entry.unranked) max = Math.max(max, r.totalOps);
+	}
+	for (const row of rows) {
+		const r = recordings.get(row.entry.id);
+		// Gave up, never tried, or off the scale: all get the dashed bar
+		const endless = r ? r.truncated : !!row.entry.unranked;
+		const offScale = endless || !!r?.error || !!row.entry.unranked;
 		const text = r?.error ? "error" : endless ? "∞" : r ? r.totalOps.toLocaleString("en") : "…";
 		for (const cost of row.costs) cost.textContent = text;
 		for (const bar of row.bars) {
-			bar.classList.toggle("algo__bar--off", endless || !!r?.error);
-			bar.style.width = endless || r?.error ? "100%" : r ? `${(r.totalOps / max) * 100}%` : "0";
+			bar.classList.toggle("algo__bar--off", offScale);
+			bar.style.width = offScale ? "100%" : r ? `${(r.totalOps / max) * 100}%` : "0";
 		}
 		if (r && row.stripShown !== r) {
 			row.stripShown = r;

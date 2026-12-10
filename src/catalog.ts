@@ -41,8 +41,11 @@ export interface AlgorithmEntry {
 	wikipedia: string;
 	/** Label for an extra array (lane 1 and up). */
 	laneLabel?: (lane: number) => string;
-	/** Skipped when costing every algorithm for the list unless the input is this small. */
-	maxSizeForCosting?: number;
+	/**
+	 * Left out of the ranking: never recorded in the background and never sets the
+	 * bar scale. For bogo sort, whose run is so long it would flatten every other bar.
+	 */
+	unranked?: boolean;
 }
 
 export const algorithms: AlgorithmEntry[] = [
@@ -142,7 +145,7 @@ export const algorithms: AlgorithmEntry[] = [
 		facts: ["O(n·n!) average", "may never finish"],
 		wikipedia: `${WIKI}Bogosort`,
 		description: bogoSort.description ?? "",
-		maxSizeForCosting: 8,
+		unranked: true,
 	},
 ];
 
